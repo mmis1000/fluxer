@@ -73,6 +73,8 @@ export function initializeDesktopTrayBridge(): (() => void) | null {
 		electronApi.setTrayRuntimeState?.({
 			voiceConnected: voiceConnection.connected,
 			voiceChannelLabel: resolveVoiceChannelLabel(channelId),
+			voiceChannelId: voiceConnection.connected ? channelId : null,
+			voiceGuildId: voiceConnection.connected ? VoiceRuntime.guildId : null,
 			selfMute: LocalVoiceState.getSelfMute(),
 			selfDeaf: LocalVoiceState.getSelfDeaf(),
 			presenceStatus: toTrayStatus(resolvePresenceStatus()),

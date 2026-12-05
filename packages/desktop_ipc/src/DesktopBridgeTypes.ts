@@ -317,6 +317,8 @@ export type TrayPresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible';
 export interface TrayRuntimeStatePayload {
 	voiceConnected: boolean;
 	voiceChannelLabel: string | null;
+	voiceChannelId: string | null;
+	voiceGuildId: string | null;
 	selfMute: boolean;
 	selfDeaf: boolean;
 	presenceStatus: TrayPresenceStatus | null;

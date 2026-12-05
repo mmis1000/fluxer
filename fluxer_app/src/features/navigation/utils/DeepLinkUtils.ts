@@ -4,6 +4,7 @@ import {Routes} from '@app/app/Routes';
 import {UserSettingsModal} from '@app/features/app/components/dialogs/LoadableSettingsModals';
 import RuntimeConfig from '@app/features/app/state/RuntimeConfig';
 import Authentication from '@app/features/auth/state/Authentication';
+import Channels from '@app/features/channel/state/Channels';
 import * as GiftCommands from '@app/features/gift/commands/GiftCommands';
 import * as InviteCommands from '@app/features/invite/commands/InviteCommands';
 import {setPathQueryParams} from '@app/features/messaging/utils/MessagingUrlUtils';
@@ -24,6 +25,7 @@ import {
 	type UserSettingsDeepLinkTarget,
 } from '@app/features/user/components/settings_utils/UserSettingsDeepLinks';
 import {ME} from '@fluxer/constants/src/AppConstants';
+import {ChannelTypes} from '@fluxer/constants/src/ChannelConstants';
 import {OFFICIAL_WEB_APP_HOSTS} from '@fluxer/instance_bootstrap/src/OfficialWebAppHosts';
 import {isProbablyAValidSnowflake} from '@fluxer/snowflake/src/SnowflakeUtils';
 import {createElement} from 'react';
@@ -57,7 +59,27 @@ type DeepLinkTarget =
 	| {
 			type: 'app_page';
 			page: AppPageId;
+	  }
+	| {
+			type: 'voice';
+			channelId: string;
+			action: VoiceDeepLinkAction;
 	  };
+
+type VoiceDeepLinkAction = 'join' | 'leave' | 'toggle';
+
+interface DeepLinkOptions {
+	/**
+	 * Voice links join or leave a call, so they are only honoured when they come from outside the app
+	 * (the OS protocol handler, e.g. a Stream Deck key) and never from links rendered in messages.
+	 */
+	allowVoice?: boolean;
+}
+
+function parseVoiceAction(search: string | undefined): VoiceDeepLinkAction | null {
+	const action = new URLSearchParams(search ?? '').get('action') ?? 'toggle';
+	return action === 'join' || action === 'leave' || action === 'toggle' ? action : null;
+}
 
 function normalizeAppRoutePath(rawUrl: string): string | null {
 	if (ROUTE_PATH_BLOCKLIST.test(rawUrl)) return null;
@@ -92,13 +114,22 @@ export function parseUserSettingsDeepLink(rawUrl: string): UserSettingsDeepLinkT
 	return parseUserSettingsDeepLinkPath(normalized);
 }
 
-const parseDeepLink = (rawUrl: string): DeepLinkTarget | null => {
+const parseDeepLink = (rawUrl: string, options: DeepLinkOptions = {}): DeepLinkTarget | null => {
 	const directUserId = parseUserProfileUrl(rawUrl);
 	if (directUserId) {
 		return {type: 'user', userId: directUserId};
 	}
 	const tryFromSegments = (segments: Array<string>, search?: string): DeepLinkTarget | null => {
 		const [first, second, third] = segments.filter(Boolean);
+		// fluxer://voice/<guildId|@me>/<channelId>?action=join|leave|toggle (default toggle)
+		if (first === 'voice' && options.allowVoice) {
+			const guildOk = second === ME || isProbablyAValidSnowflake(second ?? null);
+			const action = parseVoiceAction(search);
+			if (guildOk && third && isProbablyAValidSnowflake(third) && action) {
+				return {type: 'voice', channelId: third, action};
+			}
+			return null;
+		}
 		const preferLogin = third === 'login' || search?.includes('login=1') || search?.includes('action=login') || false;
 		if (first === 'invite' && second) {
 			return {type: 'invite', code: second, preferLogin};
@@ -149,8 +180,44 @@ function openUserSettingsDeepLink(target: UserSettingsDeepLinkTarget): void {
 	ComponentBus.dispatchOrBuffer('USER_SETTINGS_TAB_SELECT', {tab: target.tab, section: target.section});
 }
 
+async function runVoiceDeepLink(channelId: string, action: VoiceDeepLinkAction): Promise<void> {
+	const [{default: VoiceRuntime}, CallCommands, {default: CallState}] = await Promise.all([
+		import('@app/features/voice/engine/VoiceRuntime'),
+		import('@app/features/voice/commands/CallCommands'),
+		import('@app/features/voice/state/CallState'),
+	]);
+	const inChannel = VoiceRuntime.channelId === channelId && (VoiceRuntime.connected || VoiceRuntime.connecting);
+	if (action === 'leave' || (action === 'toggle' && inChannel)) {
+		if (inChannel) await VoiceRuntime.engine?.disconnectFromVoiceChannel('user');
+		return;
+	}
+	if (inChannel) return;
+	const channel = Channels.getChannel(channelId);
+	if (!channel) {
+		logger.warn(' Voice deep link for an unknown channel', channelId);
+		return;
+	}
+	if (channel.type === ChannelTypes.GUILD_VOICE) {
+		await VoiceRuntime.withEngine('join', (engine) =>
+			engine.connectToVoiceChannel(channel.guildId ?? null, channel.id),
+		);
+	} else if (channel.type === ChannelTypes.DM || channel.type === ChannelTypes.GROUP_DM) {
+		if (CallState.hasActiveCall(channel.id)) CallCommands.joinCall(channel.id);
+		else CallCommands.startCall(channel.id);
+	} else {
+		logger.warn(' Voice deep link for a channel without voice', channelId);
+	}
+}
+
 const navigateForTarget = (target: DeepLinkTarget) => {
 	const isAuthenticated = Authentication.isAuthenticated;
+	if (target.type === 'voice') {
+		if (!isAuthenticated) return;
+		void runVoiceDeepLink(target.channelId, target.action).catch((error) =>
+			logger.error(' Voice deep link failed', error),
+		);
+		return;
+	}
 	if (target.type === 'gift' && RuntimeConfig.getSnapshotOrNull() !== null && !shouldShowPremiumFeatures()) {
 		return;
 	}
@@ -198,8 +265,8 @@ export function isAppDeepLink(rawUrl: string): boolean {
 	return isAppProtocolUrl(rawUrl) && parseDeepLink(rawUrl) !== null;
 }
 
-export function handleDeepLinkUrl(rawUrl: string): boolean {
-	const target = parseDeepLink(rawUrl);
+export function handleDeepLinkUrl(rawUrl: string, options: DeepLinkOptions = {}): boolean {
+	const target = parseDeepLink(rawUrl, options);
 	if (!target) return false;
 	navigateForTarget(target);
 	return true;
@@ -215,14 +282,14 @@ export async function startDeepLinkHandling(): Promise<void> {
 		try {
 			const initialUrl = await electronApi.getInitialDeepLink();
 			if (initialUrl) {
-				handleDeepLinkUrl(initialUrl);
+				handleDeepLinkUrl(initialUrl, {allowVoice: true});
 			}
 		} catch (error) {
 			logger.error(' Failed to get initial deep link', error);
 		}
 		electronApi.onDeepLink((url: string) => {
 			try {
-				handleDeepLinkUrl(url);
+				handleDeepLinkUrl(url, {allowVoice: true});
 			} catch (error) {
 				logger.error(' Failed to handle URL', url, error);
 			}

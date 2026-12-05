@@ -117,6 +117,8 @@ import log from 'electron-log';
 interface TrayRuntimeStateUpdate {
 	voiceConnected?: boolean;
 	voiceChannelLabel?: string | null;
+	voiceChannelId?: string | null;
+	voiceGuildId?: string | null;
 	selfMute?: boolean;
 	selfDeaf?: boolean;
 	presenceStatus?: TrayPresenceStatus | null;
