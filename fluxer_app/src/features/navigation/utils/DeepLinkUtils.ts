@@ -64,7 +64,20 @@ type DeepLinkTarget =
 			type: 'voice';
 			channelId: string;
 			action: VoiceDeepLinkAction;
+	  }
+	| {
+			type: 'voice_setting';
+			setting: VoiceSetting;
+			action: VoiceSettingAction;
 	  };
+
+type VoiceSetting = 'mute' | 'deafen';
+type VoiceSettingAction = 'toggle' | 'on' | 'off';
+
+function parseVoiceSettingAction(search: string | undefined): VoiceSettingAction | null {
+	const action = new URLSearchParams(search ?? '').get('action') ?? 'toggle';
+	return action === 'toggle' || action === 'on' || action === 'off' ? action : null;
+}
 
 type VoiceDeepLinkAction = 'join' | 'leave' | 'toggle';
 
@@ -122,6 +135,11 @@ const parseDeepLink = (rawUrl: string, options: DeepLinkOptions = {}): DeepLinkT
 	const tryFromSegments = (segments: Array<string>, search?: string): DeepLinkTarget | null => {
 		const [first, second, third] = segments.filter(Boolean);
 		// fluxer://voice/<guildId|@me>/<channelId>?action=join|leave|toggle (default toggle)
+		// fluxer://voice/mute|deafen?action=toggle|on|off (default toggle)
+		if (first === 'voice' && options.allowVoice && (second === 'mute' || second === 'deafen') && !third) {
+			const action = parseVoiceSettingAction(search);
+			return action ? {type: 'voice_setting', setting: second, action} : null;
+		}
 		if (first === 'voice' && options.allowVoice) {
 			const guildOk = second === ME || isProbablyAValidSnowflake(second ?? null);
 			const action = parseVoiceAction(search);
@@ -209,8 +227,27 @@ async function runVoiceDeepLink(channelId: string, action: VoiceDeepLinkAction):
 	}
 }
 
+async function runVoiceSettingDeepLink(setting: VoiceSetting, action: VoiceSettingAction): Promise<void> {
+	const [VoiceStateCommands, {default: LocalVoiceState}] = await Promise.all([
+		import('@app/features/devtools/commands/VoiceStateCommands'),
+		import('@app/features/voice/state/LocalVoiceState'),
+	]);
+	const current = setting === 'mute' ? LocalVoiceState.getSelfMute() : LocalVoiceState.getSelfDeaf();
+	if (action === 'on' && current) return;
+	if (action === 'off' && !current) return;
+	if (setting === 'mute') await VoiceStateCommands.toggleSelfMute();
+	else await VoiceStateCommands.toggleSelfDeaf();
+}
+
 const navigateForTarget = (target: DeepLinkTarget) => {
 	const isAuthenticated = Authentication.isAuthenticated;
+	if (target.type === 'voice_setting') {
+		if (!isAuthenticated) return;
+		void runVoiceSettingDeepLink(target.setting, target.action).catch((error) =>
+			logger.error(' Voice setting deep link failed', error),
+		);
+		return;
+	}
 	if (target.type === 'voice') {
 		if (!isAuthenticated) return;
 		void runVoiceDeepLink(target.channelId, target.action).catch((error) =>
