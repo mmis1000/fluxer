@@ -715,6 +715,9 @@ const api: ElectronAPI = {
 	setTrayRuntimeState: (state: Partial<TrayRuntimeStatePayload>): void => {
 		ipcRenderer.send('tray-runtime-state-update', state);
 	},
+	relayLocalRpcDispatch: (type: string, data: unknown): void => {
+		ipcRenderer.send('local-rpc-dispatch', {type, data});
+	},
 	setDirectMessagesAvailable: (available: boolean): void => {
 		ipcRenderer.send(DESKTOP_DIRECT_MESSAGES_AVAILABLE_CHANNEL, available);
 	},

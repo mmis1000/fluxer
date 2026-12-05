@@ -369,6 +369,7 @@ export interface ElectronAPI {
 	onZoomReset: (callback: () => void) => () => void;
 	onOpenSettings: (callback: () => void) => () => void;
 	setTrayRuntimeState: (state: Partial<TrayRuntimeStatePayload>) => void;
+	relayLocalRpcDispatch: (type: string, data: unknown) => void;
 	setDirectMessagesAvailable: (available: boolean) => void;
 	acquireStreamingPriority: () => void;
 	releaseStreamingPriority: () => void;

@@ -28,7 +28,7 @@ import {
 import {readKdePanelDark, readKdePanelDarkSync, watchKdePanelTheme} from '@electron/main/KdePanelTheme';
 import {relaunchStableLaunchPath} from '@electron/main/LinuxLaunchPath';
 import {getLinuxDesktop} from '@electron/main/LinuxSession';
-import {writeLocalVoiceStateFile} from '@electron/main/LocalVoiceStateFile';
+import {updateLocalRpcVoiceState} from '@electron/main/LocalRpcServer';
 import {onLocaleChange, t} from '@electron/main/MainI18n';
 import {renderTrayIcon, resolveTrayIconAppearance, trayIconFollowsSystemTheme} from '@electron/main/TrayIconImage';
 import {describeUnreadBadge} from '@electron/main/UnreadBadge';
@@ -115,7 +115,7 @@ export function updateTrayRuntimeState(update: Partial<TrayRuntimeStatePayload>,
 	);
 	Object.assign(trayState, update);
 	if (changed) refreshDesktopTrayMenu();
-	if (changed) writeLocalVoiceStateFile(trayState);
+	if (changed) updateLocalRpcVoiceState(trayState);
 	if (privacyChanged) {
 		for (const listener of Array.from(privacyListeners)) listener();
 	}

@@ -188,6 +188,26 @@ function dispatchDeepLink(url: string): void {
 	showWindow();
 }
 
+/**
+ * Hands an already-built path such as `/voice/mute?action=toggle` to the renderer's deep link handler without
+ * showing the window, recording a recent item or suppressing repeats: for the local RPC pipe, whose commands
+ * come from a key press and must not pull the app to the foreground.
+ */
+export function sendDeepLinkToRendererQuietly(payload: string): boolean {
+	if (DEEP_LINK_RENDERER_PAYLOAD_BLOCKLIST.test(payload)) return false;
+	const mainWindow = getMainWindow();
+	if (
+		!mainWindow ||
+		mainWindow.isDestroyed() ||
+		!isTrustedOrigin(mainWindow.webContents.getURL()) ||
+		mainWindow.webContents.isLoadingMainFrame()
+	) {
+		return false;
+	}
+	mainWindow.webContents.send('deep-link', payload);
+	return true;
+}
+
 function dispatchJumpListTask(taskId: JumpListTaskId): void {
 	if (taskId === 'open-account-switcher') {
 		requestAccountSwitcher();

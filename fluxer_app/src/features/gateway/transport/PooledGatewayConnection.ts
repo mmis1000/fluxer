@@ -57,6 +57,7 @@ import {writePrebootNetworkHint} from '@app/features/platform/state/PrebootNetwo
 import {ResetClientStateReason, resetClientState} from '@app/features/platform/state/ResetClientState';
 import {Logger} from '@app/features/platform/utils/AppLogger';
 import {getGatewayClientProperties} from '@app/features/platform/utils/ClientInfo';
+import {relayDispatchToLocalRpc} from '@app/features/platform/utils/LocalRpcRelay';
 import LocalPresence from '@app/features/presence/state/LocalPresence';
 import QuickSwitcher from '@app/features/search/state/QuickSwitcher';
 import ThreadSubscriptions from '@app/features/threads/state/ThreadSubscriptions';
@@ -962,6 +963,7 @@ export class PooledGatewayConnection {
 		isCurrent: () => boolean,
 	): void {
 		this.dispatchProcessor.dispatch(socket, delivery, accountKey, isCurrent);
+		relayDispatchToLocalRpc(delivery.type, delivery.data);
 	}
 
 	private handleGatewayAuthenticationFailed(): void {

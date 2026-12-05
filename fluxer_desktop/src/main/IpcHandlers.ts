@@ -42,6 +42,7 @@ import {
 	subscribeLinuxAppearance,
 } from '@electron/main/LinuxAppearance';
 import {setLinuxLauncherBadge} from '@electron/main/LinuxLauncherBadge';
+import {startLocalRpcServer} from '@electron/main/LocalRpcServer';
 import {refreshTccStatus, registerMacTccIpcHandlers} from '@electron/main/MacTcc';
 import {setNativeStrings} from '@electron/main/MainI18n';
 import {copyRemoteFileToClipboard, parseClipboardWriteFileOptions} from '@electron/main/MediaClipboard';
@@ -202,6 +203,7 @@ function applyUnreadBadge(badge: number): void {
 }
 
 export function registerIpcHandlers(): void {
+	startLocalRpcServer();
 	registerVoiceDebugEventSinkPopoutIpcHandlers();
 	registerVoiceBackgroundMediaCacheHandlers();
 	ipcMain.handle(DESKTOP_MODULE_CHANNELS.ensure, (event, moduleName: unknown) => {
